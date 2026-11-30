@@ -41,10 +41,6 @@ jobs:
   runtime:
     name: Action runtime
     uses: ./.github/workflows/action-runtime.yml
-    with:
-      # The isolated bot merge job can commit the tested bundle, then queue a
-      # merge only after fresh CI verifies that committed distribution.
-      check-dist: ${{ !(github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]') }}
 
   gate:
     name: JWT Action required checks
@@ -58,15 +54,3 @@ jobs:
           RUNTIME_RESULT: ${{ needs.runtime.result }}
           DISTRIBUTION_CLEAN: ${{ needs.runtime.outputs.distribution-clean }}
         run: test "$BUILD_RESULT" = success && test "$RUNTIME_RESULT" = success && test "$DISTRIBUTION_CLEAN" = true
-
-  auto-merge:
-    name: Merge dependency
-    if: >-
-      always() && needs.verify.result == 'success' && needs.runtime.result == 'success' &&
-      github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.draft == false
-    needs: [verify, runtime, gate]
-    uses: ./.github/workflows/dependabot-auto-merge.yml
-    secrets: inherit
