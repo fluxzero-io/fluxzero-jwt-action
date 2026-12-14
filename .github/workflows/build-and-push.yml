@@ -8,7 +8,6 @@ on:
     paths-ignore:
       - 'dist/**'
   workflow_call:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -77,7 +76,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
-      actions: write
       pull-requests: read
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -86,7 +84,7 @@ jobs:
           path: ${{ runner.temp }}/jwt-action-dist
 
       # This job never checks out or executes code from the PR.
-      - name: Update the tested head atomically and verify the resulting commit
+      - name: Update the tested head atomically
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           BUNDLE_DIRECTORY: ${{ runner.temp }}/jwt-action-dist
@@ -121,7 +119,3 @@ jobs:
                 fileChanges: {additions}
               }});
             core.info('Committed distribution ' + result.createCommitOnBranch.commit.oid);
-            // GITHUB_TOKEN pushes do not reliably start another PR workflow.
-            await github.rest.actions.createWorkflowDispatch({
-              ...context.repo, workflow_id: 'build-and-push.yml', ref: pr.head.ref
-            });
