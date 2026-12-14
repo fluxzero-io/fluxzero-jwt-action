@@ -12,10 +12,12 @@ job downloads the tested files from that run. It never checks out the PR or
 executes its code. It verifies the open PR and base revision and uses an atomic
 head check to commit only `dist/index.js` and `dist/licenses.txt`.
 
-The writer uses the repository workflow token and dispatches Build and push on
-the updated branch. This runs the full checks with a strict distribution comparison.
-Dispatch runs cannot write a distribution. If dispatch fails after the commit,
-run Build and push on the current dependency branch to repeat verification.
+The writer uses the repository workflow token. [GitHub requires a maintainer
+to approve the resulting pull request workflow](https://docs.github.com/en/actions/concepts/security/github_token).
+Review the generated commit and approve the workflow on the PR. The full checks
+then run again on that revision. Native auto-merge can proceed once they pass.
+A standalone workflow dispatch does not satisfy this PR check. Updates that
+leave the distribution unchanged need no extra commit or workflow approval.
 
 Build the committed distribution with Node 26. The supported action runtime
 remains `node24`; Node 20 in CI is legacy coverage only. Keep `@types/node` on
