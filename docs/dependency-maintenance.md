@@ -1,29 +1,21 @@
 # Dependency maintenance
 
-Dependabot checks the npm manifest/lockfile and pinned GitHub Actions daily.
-Minor and patch PRs can enable native rebase auto-merge through the dedicated
-Dependabot App, behind the strict `JWT Action required checks` rule. The merge
-job never checks out PR code. Keep its App key exclusively in Dependabot secrets;
-build and runtime jobs need no private credentials.
+Captain Patch maintains the regular dependency PR on `captainpatch/updates/main`
+and requests native auto-merge. The repository owns its generated distribution.
+The required `JWT Action required checks` gate passes only when the Node matrix,
+runtime tests and committed distribution check all pass.
 
-Every PR runs the complete Node matrix, lint/type checks, rebuilt-distribution
-tests for token and OIDC mode, and the actual checked-out `node24` GitHub Action
-with an ephemeral RSA key. Human PRs and version tags must also reproduce the
-committed `dist` bytes. Dependabot cannot generate the bundle, so its PR tests
-the freshly rebuilt action instead.
+For a non-draft Captain Patch PR from that branch in this repository, the runtime
+job tests the freshly built action with an ephemeral key. If the bundle differs,
+the original gate stays red. Once the matrix and runtime tests pass, a separate
+job downloads the tested files from that run. It never checks out the PR or
+executes its code. It verifies the open PR and base revision and uses an atomic
+head check to commit only `dist/index.js` and `dist/licenses.txt`.
 
-After the complete matrix and runtime pass for a native Dependabot event, a
-separate job downloads the tested artifact from that same workflow run. It
-never checks out or executes PR code. The bounded merge App token writes only
-`dist/index.js` and `dist/licenses.txt` to the unchanged bot branch, using the
-Git data API and a non-forced update. That App push starts fresh CI, including
-the committed-distribution comparison. Native auto-merge waits for this final
-head to pass the strict required gate. An original PR with stale bundled bytes
-cannot pass that gate. Neither the merge App nor GitHub Actions has a bypass.
-
-This replaces the old main autobuild: GitHub does not allow its built-in Actions
-integration as a ruleset bypass actor. No App credential is passed to build or
-runtime jobs, and no main follow-up commit or new credential is needed.
+The writer uses the repository workflow token and dispatches Build and push on
+the updated branch. This runs the full checks with a strict distribution comparison.
+Dispatch runs cannot write a distribution. If dispatch fails after the commit,
+run Build and push on the current dependency branch to repeat verification.
 
 Build the committed distribution with Node 26. The supported action runtime
 remains `node24`; Node 20 in CI is legacy coverage only. Keep `@types/node` on

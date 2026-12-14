@@ -8,6 +8,7 @@ on:
     paths-ignore:
       - 'dist/**'
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -41,6 +42,13 @@ jobs:
   runtime:
     name: Action runtime
     uses: ./.github/workflows/action-runtime.yml
+    with:
+      check-dist: >-
+        ${{ !(github.event_name == 'pull_request' &&
+           github.event.pull_request.user.login == 'captain-patch[bot]' &&
+           github.event.pull_request.head.repo.full_name == github.repository &&
+           github.head_ref == 'captainpatch/updates/main' &&
+           !github.event.pull_request.draft) }}
 
   gate:
     name: JWT Action required checks
@@ -54,3 +62,66 @@ jobs:
           RUNTIME_RESULT: ${{ needs.runtime.result }}
           DISTRIBUTION_CLEAN: ${{ needs.runtime.outputs.distribution-clean }}
         run: test "$BUILD_RESULT" = success && test "$RUNTIME_RESULT" = success && test "$DISTRIBUTION_CLEAN" = true
+
+  update-distribution:
+    name: Commit tested Captain Patch distribution
+    needs: [verify, runtime]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'captain-patch[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'captainpatch/updates/main' &&
+      !github.event.pull_request.draft &&
+      needs.runtime.outputs.distribution-clean == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: jwt-action-distribution-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/jwt-action-dist
+
+      # This job never checks out or executes code from the PR.
+      - name: Update the tested head atomically and verify the resulting commit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          BUNDLE_DIRECTORY: ${{ runner.temp }}/jwt-action-dist
+        with:
+          script: |
+            const fs = require('node:fs/promises');
+            const path = require('node:path');
+            const expected = context.payload.pull_request;
+            const {data: pr} = await github.rest.pulls.get({...context.repo, pull_number: expected.number});
+            if (pr.state !== 'open' || pr.draft || pr.user.login !== 'captain-patch[bot]' ||
+                pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY ||
+                pr.head.ref !== 'captainpatch/updates/main' || pr.head.sha !== expected.head.sha ||
+                pr.base.ref !== 'main' || pr.base.sha !== expected.base.sha) {
+              throw new Error('The tested pull request changed. Rebuild the current revision.');
+            }
+            const additions = [];
+            for (const name of ['index.js', 'licenses.txt']) {
+              const file = path.join(process.env.BUNDLE_DIRECTORY, name);
+              const stat = await fs.lstat(file);
+              if (!stat.isFile() || !stat.size || stat.size > 10 * 1024 * 1024) {
+                throw new Error('Invalid distribution file: ' + name);
+              }
+              additions.push({path: 'dist/' + name, contents: await fs.readFile(file, 'base64')});
+            }
+            const result = await github.graphql(`
+              mutation ($input: CreateCommitOnBranchInput!) {
+                createCommitOnBranch(input: $input) { commit { oid } }
+              }`, {input: {
+                branch: {repositoryNameWithOwner: process.env.GITHUB_REPOSITORY, branchName: pr.head.ref},
+                expectedHeadOid: pr.head.sha,
+                message: {headline: 'build(dist): refresh the tested action bundle'},
+                fileChanges: {additions}
+              }});
+            core.info('Committed distribution ' + result.createCommitOnBranch.commit.oid);
+            // GITHUB_TOKEN pushes do not reliably start another PR workflow.
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo, workflow_id: 'build-and-push.yml', ref: pr.head.ref
+            });

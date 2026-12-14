@@ -91,3 +91,14 @@ jobs:
           JWT_EXPECTED_KEY_ID: jwt-action-workflow-key
           JWT_VALIDITY_SECONDS: 120
         run: node test/verify-action-token.mjs
+
+      - name: Save the tested distribution for the dependency branch
+        if: inputs.check-dist == false && github.event_name == 'pull_request' && steps.distribution.outputs.clean == 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jwt-action-distribution-${{ github.run_attempt }}
+          path: |
+            dist/index.js
+            dist/licenses.txt
+          retention-days: 1
+          if-no-files-found: error
