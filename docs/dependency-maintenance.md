@@ -7,17 +7,27 @@ runtime tests and committed distribution check all pass.
 
 For a non-draft Captain Patch PR from that branch in this repository, the runtime
 job tests the freshly built action with an ephemeral key. If the bundle differs,
-the original gate stays red. Once the matrix and runtime tests pass, a separate
-job downloads the tested files from that run. It never checks out the PR or
-executes its code. It verifies the open PR and base revision and uses an atomic
-head check to commit only `dist/index.js` and `dist/licenses.txt`.
+the original gate stays red. A separate workflow on the default branch confirms
+that the PR contains only Captain Patch commits on the current main revision,
+that the supported builds and runtime passed and only the committed distribution
+check failed. It reads the artifact for that run, attempt, base and head. It
+never executes PR code. Immediately before writing, it checks the open PR and
+both revisions again. The atomic commit only updates `dist/index.js` and
+`dist/licenses.txt`.
 
-The writer uses the repository workflow token. [GitHub requires a maintainer
-to approve the resulting pull request workflow](https://docs.github.com/en/actions/concepts/security/github_token).
-Review the generated commit and approve the workflow on the PR. The full checks
-then run again on that revision. Native auto-merge can proceed once they pass.
-A standalone workflow dispatch does not satisfy this PR check. Updates that
-leave the distribution unchanged need no extra commit or workflow approval.
+Configure a dedicated GitHub App installed only on this repository with
+Contents write and Pull requests read. Give it no branch protection bypass.
+Set the repository variable `DISTRIBUTION_APP_CLIENT_ID` to its client ID.
+Use workload identity federation with a policy restricted to this repository,
+the `workflow_run` event, and
+`fluxzero-io/fluxzero-jwt-action/.github/workflows/commit-distribution.yml@refs/heads/main`.
+Only the writer requests an installation token through OIDC. No private key
+is stored in the repository.
+The installation token is scoped to this repository. Choosing an App for
+the commit allows [normal PR verification on the new revision](https://docs.github.com/en/actions/concepts/security/github_token).
+Native auto-merge still requires that verification. Updates with an unchanged
+bundle skip the writer. Runs awaiting approval before this workflow was
+installed are unaffected.
 
 Build the committed distribution with Node 26. The supported action runtime
 remains `node24`; Node 20 in CI is legacy coverage only. Keep `@types/node` on
